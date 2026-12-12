@@ -1,0 +1,14 @@
+# Build output
+/laya
+*.o
+
+# Benchmark data (download separately, see bench/enwik8.sh)
+/data/
+
+# Benchmark and test outputs
+bench/tmp/
+*.laya
+*.out
+*.dec
+*.enc
+*.xz
