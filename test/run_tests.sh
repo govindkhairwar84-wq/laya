@@ -5,7 +5,9 @@ cd "$(dirname "$0")/.."
 
 make -s
 
-TMP=$(mktemp -d "${TMPDIR:-/data/local/tmp/opencode}/laya_test.XXXXXX")
+BASE="${TMPDIR:-/data/local/tmp/opencode}"
+[ -d "$BASE" ] || BASE=/tmp
+TMP=$(mktemp -d "$BASE/laya_test.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 # Sample input: project sources + docs
