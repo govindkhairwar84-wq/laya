@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test (${{ matrix.cc }})
+        run: make CC=${{ matrix.cc }} test
+
+  determinism:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: gcc and clang output must be byte-identical
+        run: |
+          make CC=gcc clean
+          make CC=gcc
+          ./laya c README.md /tmp/gcc.laya
+          make CC=clang clean
+          make CC=clang
+          ./laya c README.md /tmp/clang.laya
+          cmp /tmp/gcc.laya /tmp/clang.laya
+          ./laya d /tmp/clang.laya /tmp/out.txt
+          cmp README.md /tmp/out.txt
