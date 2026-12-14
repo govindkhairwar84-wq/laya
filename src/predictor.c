@@ -71,9 +71,12 @@
 #ifndef HBITS_HI
 #define HBITS_HI HBITS
 #endif
+#ifndef HBITS_HI2
+#define HBITS_HI2 HBITS_HI
+#endif
 
 static const int MODEL_BITS[NMODEL] = {
-    8,  16, 22,    HBITS,    HBITS_HI, HBITS_HI, HBITS_HI, HBITS_HI,
+    8,  16, 22,    HBITS,    HBITS_HI2, HBITS_HI2, HBITS_HI2, HBITS_HI2,
     HBITS_HI, HBITS_HI, HBITS_HI, HBITS_HI,
 #ifdef EXTRA_MODEL
     HBITS

@@ -54,9 +54,11 @@ make
 | Laya v0.2 + 2-layer mixer + MATCH_BITS 24 | 21,669,372 | 12.85% better |
 | **Laya + bit-history states + StateMap** | **21,526,727** | **13.43% better** |
 | **Laya + selective memory (HBITS 24/25, 8 models)** | **21,222,959** | **14.65% better** |
+| **Laya + HBITS_HI2=26 (order-4..7 models) + MIX_LR=10** | **21,092,591** | **15.17% better** |
 
-Level 1 on the full file is still remaining: target 21,135,464 (15% better
-than xz). Roundtrip verified.
+Level 1 target reached on the full file: 21,092,591 bytes beats the
+21,135,464-byte target (15% better than xz) by 42,873 bytes. Roundtrip
+verified.
 
 ### Project source corpus (bench/bench.sh)
 
@@ -79,8 +81,9 @@ Compressor roundtrip, empty file, LSTM unit test, and filter roundtrip.
 
 ## Design notes
 
-- Memory (enwik8, full): ~1.3 GB (HBITS 24/25 - within the Hutter
-  machine's 10 GB limit).
+- Memory (enwik8, full): ~1.8 GB of tables (HBITS_HI2=26 on the order-4..7
+  models adds 512 MiB over HBITS 24/25; still within the Hutter machine's
+  10 GB limit).
 - Time: ~2 min per 10 MB (compress or decompress), single core.
 - File format: `LAYA` magic + version + original size (8-byte LE) + stream.
 - All tunables are compile-time defines: `HBITS`, `LIMIT`, `MIX_LR`,
@@ -89,9 +92,10 @@ Compressor roundtrip, empty file, LSTM unit test, and filter roundtrip.
 ## Boss Level roadmap
 
 - [x] Level 1: beat xz -9 by 15% (on the 10 MB slice)
-- [ ] Level 1: 15% on full enwik8 - currently 14.65% (21,222,959 vs target
-  21,135,464). The remaining 0.41% is memory-bound; HBITS_HI=26 would
-  need 10 GB RAM.
+- [x] Level 1: 15% on full enwik8 - achieved 15.17% (21,092,591 vs target
+  21,135,464) with HBITS_HI2=26 on the order-4..7 models + MIX_LR=10.
+  (Full HBITS_HI=26 on all 8 models would need more RAM than this
+  device has; the subset got there first.)
 - [x] Level 2: bit-history state machine + StateMap (lpaq-style) - 0.99% on mid slice
 - [x] Level 2: selective memory (HBITS_HI) - 8 models with an extra bit: +1.17% / +2 bits: 1.96% / +3 bits: 2.39% (mid slice)
 - [ ] Level 2: more contexts, mixers, SSE chains - only if they help
