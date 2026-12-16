@@ -14,7 +14,8 @@ Compression = prediction. Laya encodes every byte bit by bit:
 2. **Match model** finds the longest match in the history (up to 255
    bytes) and predicts the next byte.
 3. **Neural mixer** combines all predictions in the logistic domain using
-   weights (context: partial byte + match state). The weights learn by
+   weights (contexts: partial byte, previous byte, match state, word
+   length). The weights learn by
    gradient descent on every bit.
 4. **3 APM/SSE stages** calibrate the final probability.
 5. **Binary arithmetic coder** turns the probability into bits.
@@ -55,9 +56,10 @@ make
 | **Laya + bit-history states + StateMap** | **21,526,727** | **13.43% better** |
 | **Laya + selective memory (HBITS 24/25, 8 models)** | **21,222,959** | **14.65% better** |
 | **Laya + HBITS_HI2=26 (order-4..7 models) + MIX_LR=10** | **21,092,591** | **15.17% better** |
+| **Laya + word-length mixer bank** | **20,979,668** | **15.63% better** |
 
-Level 1 target reached on the full file: 21,092,591 bytes beats the
-21,135,464-byte target (15% better than xz) by 42,873 bytes. Roundtrip
+Level 1 target reached on the full file: 20,979,668 bytes beats the
+21,135,464-byte target (15% better than xz) by 155,796 bytes. Roundtrip
 verified.
 
 ### Project source corpus (bench/bench.sh)
@@ -92,8 +94,9 @@ Compressor roundtrip, empty file, LSTM unit test, and filter roundtrip.
 ## Boss Level roadmap
 
 - [x] Level 1: beat xz -9 by 15% (on the 10 MB slice)
-- [x] Level 1: 15% on full enwik8 - achieved 15.17% (21,092,591 vs target
-  21,135,464) with HBITS_HI2=26 on the order-4..7 models + MIX_LR=10.
+- [x] Level 1: 15% on full enwik8 - achieved 15.63% (20,979,668 vs target
+  21,135,464) with HBITS_HI2=26 on the order-4..7 models + MIX_LR=10 +
+  word-length mixer bank.
   (Full HBITS_HI=26 on all 8 models would need more RAM than this
   device has; the subset got there first.)
 - [x] Level 2: bit-history state machine + StateMap (lpaq-style) - 0.99% on mid slice
@@ -101,6 +104,7 @@ Compressor roundtrip, empty file, LSTM unit test, and filter roundtrip.
 - [ ] Level 2: more contexts, mixers, SSE chains - only if they help
   - [x] 2-layer mixer (-0.46%)
   - [x] MATCH_BITS 24 (-0.06%)
+  - [x] Word-length mixer bank (-0.54% on full enwik8; control variant confirmed the feature, not the extra bank)
   - [x] Rejected: run model, word order-2, XML tag, dual-rate counters, APM4,
     word-dictionary text filter (25% smaller raw but 0.34% larger compressed)
 - [x] Level 3 prototype: own online LSTM mixer in C, from scratch

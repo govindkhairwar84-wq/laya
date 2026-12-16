@@ -37,6 +37,7 @@
 #define NINPUT (NMODEL + 2) /* models + match + bias */
 #endif
 #define MIXCTX 256
+#define MIXCTXWL 6 /* word-length L1 bank contexts */
 #ifdef MIXF_C0
 #define MIXF_N 256
 #else
@@ -231,14 +232,15 @@ struct Predictor {
 
   uint32_t word_hash, prev_word, prev2_word;
   int run_len;
+  int word_len_cur;
   uint32_t tag_hash;
   int in_tag;
 
-  int32_t *w, *w2, *wf;
-  int mix_ctx, mix_ctx2, mix_ctxf;
+  int32_t *w, *w2, *wwl, *wf;
+  int mix_ctx, mix_ctx2, mix_ctxwl, mix_ctxf;
   int st[NINPUT];
-  int p1, p2, pf;
-  int stf[3];
+  int p1, p2, pwl, pf;
+  int stf[4];
 #ifdef LSTM_MIX
   LSTM *lstm;
   int lstm_in[14];
@@ -267,6 +269,17 @@ static void hist_push(Predictor *pr, uint8_t b) {
 static int is_word_char(int c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
          (c >= '0' && c <= '9') || c == '_';
+}
+
+/* Word-length L1 bank context: bucket of the current word length
+ * (consecutive word chars ending at prev_byte, tracked in pr_update). */
+static int wl_ctx(int word_len_cur) {
+  if (word_len_cur <= 0) return 0;
+  if (word_len_cur == 1) return 1;
+  if (word_len_cur == 2) return 2;
+  if (word_len_cur == 3) return 3;
+  if (word_len_cur <= 6) return 4;
+  return 5;
 }
 
 Predictor *pr_new(void) {
@@ -299,14 +312,16 @@ Predictor *pr_new(void) {
 
   pr->w = (int32_t *)malloc(sizeof(int32_t) * MIXCTX * NINPUT);
   pr->w2 = (int32_t *)malloc(sizeof(int32_t) * MIXCTX * NINPUT);
-  pr->wf = (int32_t *)malloc(sizeof(int32_t) * 256 * 3);
-  if (!pr->w || !pr->w2 || !pr->wf) oom();
+  pr->wwl = (int32_t *)malloc(sizeof(int32_t) * MIXCTXWL * NINPUT);
+  pr->wf = (int32_t *)malloc(sizeof(int32_t) * 256 * 4);
+  if (!pr->w || !pr->w2 || !pr->wwl || !pr->wf) oom();
   for (int i = 0; i < MIXCTX * NINPUT; i++) pr->w[i] = 65536 / NINPUT;
   for (int i = 0; i < MIXCTX * NINPUT; i++) pr->w2[i] = 65536 / NINPUT;
+  for (int i = 0; i < MIXCTXWL * NINPUT; i++) pr->wwl[i] = 65536 / NINPUT;
 #ifdef LSTM_MIX
   for (int i = 0; i < 4 * 4; i++) pr->wf[i] = 65536 / 4;
 #else
-  for (int i = 0; i < 256 * 3; i++) pr->wf[i] = 65536 / 3;
+  for (int i = 0; i < 256 * 4; i++) pr->wf[i] = 65536 / 4;
 #endif
 
 #ifdef LSTM_MIX
@@ -348,6 +363,7 @@ void pr_free(Predictor *pr) {
   free(pr->hist);
   free(pr->w);
   free(pr->w2);
+  free(pr->wwl);
   free(pr->wf);
 #ifdef LSTM_MIX
   lstm_free(pr->lstm);
@@ -468,6 +484,15 @@ int pr_p(Predictor *pr) {
   if (pr->p2 < 1) pr->p2 = 1;
   if (pr->p2 > 4094) pr->p2 = 4094;
 
+  /* Word-length Layer-1 bank: context = bucket(word_len_cur). */
+  pr->mix_ctxwl = wl_ctx(pr->word_len_cur);
+  int32_t *wwlrow = pr->wwl + (size_t)pr->mix_ctxwl * NINPUT;
+  acc = 0;
+  for (int i = 0; i < NINPUT; i++) acc += (int64_t)wwlrow[i] * pr->st[i];
+  pr->pwl = squash((int)(acc >> 16));
+  if (pr->pwl < 1) pr->pwl = 1;
+  if (pr->pwl > 4094) pr->pwl = 4094;
+
 #ifdef LSTM_MIX
   /* Give the LSTM all model stretches - the raw signal for the final mixer. */
   for (int i = 0; i < NINPUT; i++) pr->lstm_in[i] = pr->st[i];
@@ -491,11 +516,12 @@ int pr_p(Predictor *pr) {
   /* Layer 2: final mixer, context = match state. */
   pr->stf[0] = stretch_tab[pr->p1];
   pr->stf[1] = stretch_tab[pr->p2];
-  pr->stf[2] = 256;
+  pr->stf[2] = stretch_tab[pr->pwl];
+  pr->stf[3] = 256;
   pr->mix_ctxf = pr->msb;
-  int32_t *wf = pr->wf + (size_t)pr->mix_ctxf * 3;
+  int32_t *wf = pr->wf + (size_t)pr->mix_ctxf * 4;
   acc = 0;
-  for (int i = 0; i < 3; i++) acc += (int64_t)wf[i] * pr->stf[i];
+  for (int i = 0; i < 4; i++) acc += (int64_t)wf[i] * pr->stf[i];
   pr->pf = squash((int)(acc >> 16));
   if (pr->pf < 1) pr->pf = 1;
   if (pr->pf > 4094) pr->pf = 4094;
@@ -561,6 +587,11 @@ void pr_update(Predictor *pr, int bit) {
   for (int i = 0; i < NINPUT; i++)
     w2[i] += (int32_t)(((int64_t)pr->st[i] * err) >> 16);
 
+  int32_t *wwl = pr->wwl + (size_t)pr->mix_ctxwl * NINPUT;
+  err = ((bit << 12) - pr->pwl) * MIX_LR;
+  for (int i = 0; i < NINPUT; i++)
+    wwl[i] += (int32_t)(((int64_t)pr->st[i] * err) >> 16);
+
 #ifdef LSTM_MIX
   lstm_update(pr->lstm, bit);
   int32_t *wf = pr->wf + (size_t)pr->mix_ctxf * 4;
@@ -568,9 +599,9 @@ void pr_update(Predictor *pr, int bit) {
   for (int i = 0; i < 4; i++)
     wf[i] += (int32_t)(((int64_t)pr->stf4[i] * err) >> 16);
 #else
-  int32_t *wf = pr->wf + (size_t)pr->mix_ctxf * 3;
+  int32_t *wf = pr->wf + (size_t)pr->mix_ctxf * 4;
   err = ((bit << 12) - pr->pf) * MIX_LR;
-  for (int i = 0; i < 3; i++)
+  for (int i = 0; i < 4; i++)
     wf[i] += (int32_t)(((int64_t)pr->stf[i] * err) >> 16);
 #endif
 
@@ -638,12 +669,16 @@ void pr_update(Predictor *pr, int bit) {
     else
       pr->run_len = 1;
 
-    if (is_word_char(byte))
+    if (is_word_char(byte)) {
       pr->word_hash = pr->word_hash * 0x9E3779B1u + (uint32_t)(byte | 32);
-    else if (pr->word_hash) {
-      pr->prev2_word = pr->prev_word;
-      pr->prev_word = pr->word_hash;
-      pr->word_hash = 0;
+      pr->word_len_cur++;
+    } else {
+      if (pr->word_hash) {
+        pr->prev2_word = pr->prev_word;
+        pr->prev_word = pr->word_hash;
+        pr->word_hash = 0;
+      }
+      pr->word_len_cur = 0;
     }
 
     if (byte == '<') {
