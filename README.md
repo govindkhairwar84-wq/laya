@@ -115,6 +115,8 @@ Compressor roundtrip, empty file, LSTM unit test, and filter roundtrip.
 - [~] Level 4: speed
   - [x] -O3 (~17%) + cached slot values
   - [x] Rejected: huge pages, loop split (no measurable benefit)
+  - [x] Tried -mtune=native / -flto builds: byte-identical output, but no
+    clear gain above the test device's timing noise (parked)
   - [ ] SIMD (NEON) - still TODO
 - [ ] Level 5: bit-exact determinism on every machine
 - [ ] Final Boss: Hutter Prize (enwik9, record 100,424,672 bytes)
